@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>I Love You Flower</title>
+<meta name="claude:search" content="A three.js animation where 22,000 lines of “I love you” in many languages fly in and build a pink rose that blooms. Tap to replay. Dark background with a typing code panel. A kinetic typography flower.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;background:#070205;color:#f6e9ee;font-family:Georgia,serif}
+body{display:flex;justify-content:center}
+main{width:min(100%,520px);height:100%;display:flex;flex-direction:column}
+#stage{position:relative;flex:1;min-height:0;cursor:pointer}
+canvas{display:block;width:100%;height:100%}
+#count{position:absolute;left:16px;top:12px;font-size:30px;pointer-events:none}
+#count small{display:block;font:12px sans-serif;opacity:.7}
+h1{font-size:20px;font-weight:400;text-align:center;margin:10px 16px}
+pre{margin:0 10px 10px;padding:10px;height:126px;overflow:hidden;background:#140509;color:#d8467a;font:12px/18px monospace;border-radius:8px}
+</style></head><body>
+<main>
+<div id="stage"><div id="count"><span id="n">0</span><small>times “I love you” · tap to replay</small></div></div>
+<h1>i wrote “i love you” 22,000 times</h1>
+<pre id="code"></pre>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+const L=[['English','AKKA'],['Hindi','मैं तुमसे प्यार करता हूँ'],['Telugu','నేను నిన్ను ప్రేమిస్తున్నాను'],['Tamil','நான் உன்னை காதலிக்கிறேன்'],['Kannada','ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ'],['Bengali','আমি তোমাকে ভালোবাসি'],['French','Je t’aime'],['Spanish','Te amo'],['German','Ich liebe dich'],['Italian','Ti amo'],['Portuguese','Eu te amo'],['Japanese','愛してる'],['Korean','사랑해'],['Chinese','我爱你'],['Russian','Я тебя люблю'],['Arabic','أحبك']];
+const N=22000,R=Math.random,V=THREE.Vector3;
+const stage=document.getElementById('stage');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setClearColor(0x070205);
+stage.appendChild(renderer.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(36,1,.05,100),flower=new THREE.Group();
+scene.add(flower);
+
+/* 1. TEXT ATLAS: every phrase drawn once on one canvas */
+const c=document.createElement('canvas');c.width=512;c.height=512;
+const g=c.getContext('2d');g.fillStyle='#fff';g.font='bold 24px sans-serif';g.textBaseline='middle';
+L.forEach((l,i)=>g.fillText((l[1]+' · ').repeat(12),0,i*32+16));
+const atlas=new THREE.CanvasTexture(c);
+
+/* 2. PETAL SHAPE: u = base→tip, v = -1..1 across, o = 0 bud / 1 open */
+const rings=[[4,.55,1.45,1.75,1.3,1.6],[5,.75,1.3,1.7,.95,1.5],[5,.95,1.15,1.65,.55,1.35],[6,1.15,1.0,1.6,.2,1.1],[7,1.3,.85,1.55,-.15,.8]];
+const petals=[];
+rings.forEach((r,k)=>{for(let i=0;i<r[0];i++)petals.push({a:i/r[0]*6.283+k*.7+R()*.15,len:r[1]*(.93+R()*.14),r})});
+function petal(p,u,v,o){
+  const [, ,budBase,budTip,openBase,openTip]=p.r;
+  const b=openBase*o+budBase*(1-o)-.35*o, t=openTip*o+(budTip+.25)*(1-o)-.5*o;
+  const len=p.len*u*(1-.14*v*v*u);
+  let rad=.08,y=0;
+  for(let s=0;s<8;s++){const e=b+(t-b)*(s+.5)/8*u;rad+=Math.cos(e)*len/8;y+=Math.sin(e)*len/8}
+  const w=p.len*.55*Math.pow(Math.sin(Math.PI*(.08+.8*u)),.7);
+  y+=v*v*w*.25+Math.sin(v*9+p.a*5)*.035*u*u*u;
+  rad-=v*v*w*.2*(1-o);
+  const side=v*w*(.65+.35*o);
+  return new V(Math.cos(p.a)*rad-Math.sin(p.a)*side,y,Math.sin(p.a)*rad+Math.cos(p.a)*side);
+}
+const stem=u=>new V(Math.sin(u*2.5)*.12,-2.4*u,0);
+function leaf(j,u,v){const s=j?1:-1,w=.24*Math.sin(Math.PI*u)*v;
+  return stem(j?.45:.68).add(new V(s*u*.85,u*.45-u*u*.2+Math.abs(v)*w*.3,w))}
+
+/* 3. PARTICLES: each line knows its start, bud target and open target */
+const A={};['start','p0','p1','d0','d1','side0','side1','col'].forEach(k=>A[k]=new Float32Array(N*3));
+const info=new Float32Array(N*2);
+const put=(k,i,v)=>A[k].set([v.x,v.y,v.z],i*3);
+for(let i=0;i<N;i++){
+  let f,col;const kind=i<18000?0:i<19800?1:2;
+  if(kind==0){const p=petals[i%petals.length],u=.06+.94*Math.pow(R(),.65),v=R()*2-1;
+    f=(du,dv,o)=>petal(p,u+du,v+dv,o);
+    col=new THREE.Color().setHSL(.93,.55,.16+.44*u*u+R()*.08+(u>.93?.14:0));}
+  else if(kind==1){const u=R(),a=R()*6.283;
+    f=(du,dv)=>stem(u+du).add(new V(Math.cos(a+dv*9)*.045,0,Math.sin(a+dv*9)*.045));
+    col=new THREE.Color().setHSL(.4,.4,.2+R()*.18);}
+  else{const j=i&1,u=.03+R()*.94,v=R()*2-1;
+    f=(du,dv)=>leaf(j,u+du,v+dv);
+    col=new THREE.Color().setHSL(.4,.45,.18+R()*.22);}
+  for(const o of [0,1]){
+    const P=f(0,0,o),d=f(.02,0,o).sub(P).normalize(),s=f(0,.04,o).sub(P);
+    s.addScaledVector(d,-s.dot(d)).normalize();
+    put('p'+o,i,P);put('d'+o,i,d);put('side'+o,i,s);
+  }
+  put('start',i,new V((R()<.5?-1:1)*(2+R()*5),R()*6-3.6,R()*2-1));
+  A.col.set([col.r,col.g,col.b],i*3);
+  info.set([(kind==0?R()*3.6+.6:R()*2.5),i%L.length],i*2);
+}
+const geo=new THREE.InstancedBufferGeometry(),quad=new THREE.PlaneGeometry(1,1);
+geo.index=quad.index;geo.setAttribute('position',quad.attributes.position);geo.setAttribute('uv',quad.attributes.uv);
+for(const k in A)geo.setAttribute(k,new THREE.InstancedBufferAttribute(A[k],3));
+geo.setAttribute('info',new THREE.InstancedBufferAttribute(info,2));
+
+/* 4. SHADER: the flow. Fly from start to target, then morph bud → open */
+const uni={t:{value:0},open:{value:0},map:{value:atlas}};
+const mat=new THREE.ShaderMaterial({uniforms:uni,side:THREE.DoubleSide,
+vertexShader:`attribute vec3 start,p0,p1,d0,d1,side0,side1,col;attribute vec2 info;
+uniform float t,open;varying vec2 vUv;varying vec3 vC;
+void main(){
+  float k=clamp((t-info.x)/1.6,0.,1.); k=1.-pow(1.-k,3.);
+  vec3 target=mix(p0,p1,open);
+  vec3 drift=start+vec3(sin(t*2.+start.y*3.)*.4,0.,0.);
+  vec3 c=mix(drift,target,k);
+  c.y+=(target.y-c.y)*sin(k*3.14)*.3;
+  c.z+=sin(k*3.14)*.5;
+  vec3 d=normalize(mix(vec3(1,0,0),mix(d0,d1,open),k));
+  vec3 s=normalize(mix(vec3(0,1,0),mix(side0,side1,open),k));
+  vec3 pos=c+d*position.x*mix(.5,.2,k)+s*position.y*.022;
+  vUv=vec2(uv.x*.3+fract(start.x*7.),1.-(info.y+1.-uv.y)/16.);
+  vC=col*mix(1.5,1.,k);
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
+}`,
+fragmentShader:`uniform sampler2D map;varying vec2 vUv;varying vec3 vC;
+void main(){
+  float a=texture2D(map,vec2(fract(vUv.x),vUv.y)).a;
+  if(a<.3)discard;
+  gl_FragColor=vec4(vC,1.);
+}`});
+const text=new THREE.Mesh(geo,mat);text.frustumCulled=false;flower.add(text);
+
+/* 5. Dark petal skin behind the text so it looks solid */
+const skinMat=new THREE.MeshBasicMaterial({color:0x4a0c24,side:THREE.DoubleSide,transparent:true,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2});
+const skins=petals.map(p=>{
+  const make=o=>{const q=new THREE.PlaneGeometry(1,1,10,10),a=q.attributes.position;
+    for(let i=0;i<a.count;i++){const v=petal(p,a.getY(i)+.5,a.getX(i)*1.9,o);a.setXYZ(i,v.x,v.y-.012,v.z)}return q};
+  const q=make(0);q.morphAttributes.position=[make(1).attributes.position];
+  const m=new THREE.Mesh(q,skinMat);m.frustumCulled=false;flower.add(m);return m;
+});
+
+/* 6. TIMELINE + camera + counter + typing code */
+const ease=(a,b,x)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};
+const lines=L.map((l,i)=>`${i+1}  ['${l[0]}', '${l[1]}'],`).concat('// one flower. go to sleep.').join('\n');
+const nEl=document.getElementById('n'),codeEl=document.getElementById('code');
+let t0=performance.now();
+stage.onclick=()=>t0=performance.now();
+function resize(){const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(stage);
+renderer.setAnimationLoop(now=>{
+  const t=Math.max(0,(now-t0)/1000)%18;
+  const open=ease(5,8.5,t);
+  uni.t.value=t;uni.open.value=open;
+  skinMat.opacity=ease(3,6,t);
+  skins.forEach(m=>m.morphTargetInfluences[0]=open);
+  const zoom=ease(9,11.5,t)-ease(13.5,16,t);
+  const fit=Math.max(1,.95/cam.aspect);
+  const dist=(7.2-4.8*zoom)*fit, el=.2+.6*open;
+  const ty=-.7*(1-zoom)+.5*zoom;
+  cam.position.set(zoom*.5,ty+Math.sin(el)*dist,Math.cos(el)*dist);
+  cam.lookAt(zoom*.4,ty,0);
+  flower.rotation.y=t*.25;
+  nEl.textContent=Math.round(N*ease(1,6,t)).toLocaleString('en-US');
+  const s=Array.from(lines).slice(0,Math.floor(t/15*Array.from(lines).length)).join('');
+  codeEl.textContent=s.split('\n').slice(-7).join('\n')+'▌';
+  renderer.render(scene,cam);
+});
+</script></body></html>
